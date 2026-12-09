@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>DekRoom demo</title>
+<meta name="claude:search" content="Interactive 3D isometric student bedroom demo where a character walks around. Tap the wall timetable, the computer or the bookshelf to open a weekly class timetable, course search and task list. Looks like a low-poly room diorama, similar to a Habbo or Sims style study room.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;600&display=swap">
+<style>
+:root{--bg1:#f3e3d8;--bg2:#e6cdbd;--surf:#fffaf5;--ink:#2b2420;--mut:#7a6a60;--acc:#2f7d3f;--acc2:#7a3fc4;--line:#e3d3c8}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg1:#2a2230;--bg2:#1a1520;--surf:#2e2634;--ink:#f3ebe6;--mut:#b3a5ad;--acc:#5fbf72;--acc2:#b184f0;--line:#4a3d52}}
+:root[data-theme="dark"]{--bg1:#2a2230;--bg2:#1a1520;--surf:#2e2634;--ink:#f3ebe6;--mut:#b3a5ad;--acc:#5fbf72;--acc2:#b184f0;--line:#4a3d52}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font-family:'Prompt',system-ui,sans-serif;color:var(--ink);background:radial-gradient(circle at 50% 40%,var(--bg1),var(--bg2));overflow:hidden;touch-action:none}
+canvas{display:block;width:100%;height:100%}
+#top{position:fixed;left:12px;top:calc(10px + env(safe-area-inset-top,0px));background:var(--surf);padding:6px 12px;border-radius:999px;font-weight:600;font-size:14px;border:1px solid var(--line)}
+#hint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));background:var(--surf);padding:8px 14px;border-radius:14px;font-size:13px;color:var(--mut);border:1px solid var(--line);text-align:center;max-width:92vw}
+#m{position:fixed;left:0;right:0;bottom:0;max-height:78vh;overflow:auto;background:var(--surf);border-radius:20px 20px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom,0px));border-top:3px solid var(--acc);transform:translateY(105%);transition:transform .25s;max-width:560px;margin:0 auto}
+#m.on{transform:none}
+h2{margin:0 0 8px;font-size:18px}
+.x{position:absolute;right:12px;top:10px;border:0;background:var(--line);color:var(--ink);width:30px;height:30px;border-radius:50%;font-size:16px}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
+th,td{border:1px solid var(--line);text-align:center;padding:7px 2px;height:36px}
+td.f{color:#fff;font-weight:600}
+.row{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}
+select,input,button.b{font:inherit;font-size:14px;padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--surf);color:var(--ink)}
+input{flex:1;min-width:90px}
+button.b{background:var(--acc);color:#fff;border:0;font-weight:600}
+.s{color:var(--mut);font-size:12px;margin:6px 0}
+li{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px;list-style:none}
+ul{padding:0;margin:6px 0}
+.done span{text-decoration:line-through;color:var(--mut)}
+</style>
+</head>
+<body>
+<div id="top">DekRoom · demo</div>
+<div id="hint">แตะพื้นเพื่อเดิน · แตะจุดเรืองแสงเพื่อใช้งาน · WASD ก็ได้</div>
+<div id="m"><button class="x" onclick="closeM()">×</button><div id="mc"></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const D=['จ.','อ.','พ.','พฤ.','ศ.'],T=['08','10','13','15'];
+const COL=['#2f7d3f','#7a3fc4','#2f6fb5','#c4572f','#b5902f','#2f9aa3'];
+const col=s=>COL[[...s].reduce((a,c)=>a+c.charCodeAt(0),0)%COL.length];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let st={tt:{'0-0':'ENG','0-2':'LAB','1-0':'MATH','1-2':'WEB','2-1':'DB','2-3':'AI'},tasks:[{t:'ส่งรายงาน WEB',d:0},{t:'อ่านเตรียมสอบ MATH',d:0}]};
+try{const r=localStorage.getItem('dekroom');if(r)st=JSON.parse(r)}catch(e){}
+const save=()=>{try{localStorage.setItem('dekroom',JSON.stringify(st))}catch(e){}drawPoster()};
+const CAT=[['CS101','เขียนโปรแกรมเบื้องต้น'],['MATH','แคลคูลัส'],['WEB','พัฒนาเว็บ'],['DB','ฐานข้อมูล'],['AI','ปัญญาประดิษฐ์'],['3D','ปั้นโมเดล 3 มิติ'],['ENG','ภาษาอังกฤษ'],['UX','ออกแบบ UX']];
+
+// ---------- scene ----------
+const R=new THREE.WebGLRenderer({antialias:true,alpha:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;
+document.body.prepend(R.domElement);
+const S=new THREE.Scene(),C=new THREE.OrthographicCamera(-1,1,1,-1,0.1,60);
+C.position.set(10,10,10);C.lookAt(0,1.1,0);
+function fit(){const w=innerWidth,h=innerHeight,a=w/h;R.setSize(w,h);const vh=a>1?7.4:6.6/a;C.left=-vh*a;C.right=vh*a;C.top=vh;C.bottom=-vh;C.updateProjectionMatrix()}
+addEventListener('resize',fit);fit();
+S.add(new THREE.HemisphereLight(0xffffff,0xd9c2b0,0.75));
+const L=new THREE.DirectionalLight(0xfff0dd,0.7);L.position.set(5,10,6);L.castShadow=true;
+L.shadow.camera.left=-7;L.shadow.camera.right=7;L.shadow.camera.top=7;L.shadow.camera.bottom=-7;L.shadow.mapSize.set(1024,1024);S.add(L);
+const hits=[];
+function box(w,h,d,c,x,y,z,p=S,act){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:c}));m.position.set(x,y+h/2,z);m.castShadow=m.receiveShadow=true;p.add(m);if(act){m.userData.act=act;hits.push(m)}return m}
+function cyl(r,h,c,x,y,z,p=S,seg=20){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,seg),new THREE.MeshLambertMaterial({color:c}));m.position.set(x,y+h/2,z);m.castShadow=m.receiveShadow=true;p.add(m);return m}
+// room shell
+for(let i=0;i<8;i++)box(1,.3,8,i%2?0xb98a5a:0xc79a68,-3.5+i,-.3,0);
+box(8.4,4,.2,0xf4f1ee,-.2,0,-4.1);box(.2,4,8,0xe9e5e2,-4.1,0,0);
+cyl(1.9,.03,0x6b86c9,.1,0,.9,S,40);
+// bed
+box(2,.4,3.2,0x8a8f99,-2.7,0,-2);box(1.9,.22,3.1,0xffffff,-2.7,.4,-2);box(.9,.18,.5,0xf1ece8,-2.7,.62,-3.3);box(1.9,.1,2.1,0x2f7d3f,-2.7,.62,-1.5);
+// desk, monitor, chair
+box(3,.1,1.2,0xf2f2f2,2.5,.75,-3.4);[[1.1,-3.9],[3.9,-3.9],[1.1,-2.9],[3.9,-2.9]].forEach(([x,z])=>box(.1,.75,.1,0x666a70,x,0,z));
+const pc=new THREE.Group();S.add(pc);
+box(1.4,.85,.07,0x15181d,2.6,1.15,-3.6,pc,'pc');box(.12,.3,.12,0x333,2.6,.85,-3.6,pc,'pc');box(1.2,.65,.02,0x2d6cdf,2.6,1.25,-3.56,pc,'pc').material.emissive=new THREE.Color(0x103a8a);
+box(.8,.03,.28,0x444,2.6,.85,-3.1,pc,'pc');
+cyl(.32,.1,0x3a3d45,2.5,.45,-2.3);cyl(.05,.45,0x222,2.5,0,-2.3);box(.6,.6,.08,0x3a3d45,2.5,.55,-2.05);
+// shelf
+const sh=new THREE.Group();S.add(sh);box(.8,2.4,2,0xffffff,-3.6,0,2,sh,'tasks');
+for(let l=0;l<4;l++)for(let k=0;k<6;k++)box(.12,.5,.22,COL[(l+k)%6],-3.15,.2+l*.55,1.3+k*.28,sh,'tasks');
+// plant
+cyl(.3,.4,0x2f6fb5,3.3,0,2.8);const lf=new THREE.Mesh(new THREE.SphereGeometry(.55,16,12),new THREE.MeshLambertMaterial({color:0x2f9a45}));lf.position.set(3.3,1.0,2.8);lf.castShadow=true;S.add(lf);
+// poster (canvas texture)
+const pcv=document.createElement('canvas');pcv.width=400;pcv.height=300;const pctx=pcv.getContext('2d'),ptex=new THREE.CanvasTexture(pcv);
+const poster=new THREE.Mesh(new THREE.PlaneGeometry(1.8,1.35),new THREE.MeshBasicMaterial({map:ptex}));poster.position.set(-.2,2.5,-3.97);poster.userData.act='tt';S.add(poster);hits.push(poster);
+box(1.95,1.5,.04,0x3a3028,-.2,1.75,-3.99);
+function drawPoster(){const g=pctx;g.fillStyle='#fffaf5';g.fillRect(0,0,400,300);g.fillStyle='#2b2420';g.font='bold 22px sans-serif';g.fillText('Weekly Plan',16,30);
+for(let d=0;d<5;d++)for(let t=0;t<4;t++){const v=st.tt[d+'-'+t],x=16+t*92,y=48+d*48;g.fillStyle=v?col(v):'#eadfd6';g.fillRect(x,y,86,42);if(v){g.fillStyle='#fff';g.font='bold 18px sans-serif';g.fillText(v.slice(0,6),x+8,y+27)}}ptex.needsUpdate=true}
+drawPoster();
+// glowing markers
+const marks=[['tt',-.2,3.55,-3.7],['pc',2.6,2.1,-3.5],['tasks',-3.4,2.8,2]].map(([a,x,y,z])=>{const m=new THREE.Mesh(new THREE.OctahedronGeometry(.16),new THREE.MeshBasicMaterial({color:0x7a3fc4}));m.position.set(x,y,z);m.userData.y=y;S.add(m);return m});
+// character
+const hero=new THREE.Group();S.add(hero);
+cyl(.24,.5,0x2f7d3f,0,.25,0,hero);cyl(.2,.35,0x33415c,0,0,0,hero);
+const hd=new THREE.Mesh(new THREE.SphereGeometry(.22,16,12),new THREE.MeshLambertMaterial({color:0xf2c9a5}));hd.position.y=1.12;hd.castShadow=true;hero.add(hd);
+box(.3,.1,.2,0x2b2420,0,1.27,-.02,hero);box(.08,.08,.05,0x222,.08,1.14,.2,hero);box(.08,.08,.05,0x222,-.08,1.14,.2,hero);
+hero.position.set(0,0,1.5);
+// ---------- movement ----------
+const OB=[[-3.8,-1.7,-3.9,-.4],[1,4,-4,-2.8],[2.1,2.9,-2.7,-1.9],[-4,-3.1,.9,3.1],[2.95,3.65,2.45,3.15]],r=.25;
+const blocked=(x,z)=>Math.abs(x)>3.7||Math.abs(z)>3.7||OB.some(o=>x>o[0]-r&&x<o[1]+r&&z>o[2]-r&&z<o[3]+r);
+const STAND={tt:[-.2,-3],pc:[2.5,-1.5],tasks:[-2.4,2]};
+let goal=null,keys={},t0=0;
+function walkTo(x,z,act){goal={x:Math.max(-3.6,Math.min(3.6,x)),z:Math.max(-3.6,Math.min(3.6,z)),act}}
+const ray=new THREE.Raycaster(),pl=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+let down=null;
+R.domElement.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});
+R.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>8)return;if(mOn())return;
+ ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:-(e.clientY/innerHeight)*2+1},C);
+ const h=ray.intersectObjects(hits)[0];if(h){const a=h.object.userData.act;walkTo(...STAND[a],a);return}
+ const p=new THREE.Vector3();if(ray.ray.intersectPlane(pl,p))walkTo(p.x,p.z)});
+addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(document.activeElement.tagName))return;keys[e.key.toLowerCase()]=1;if(e.key==='Escape')closeM()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=0);
+function tick(t){requestAnimationFrame(tick);const dt=Math.min((t-t0)/1000,.05);t0=t;let dx=0,dz=0;
+ if(!mOn()){const k=keys;// screen-relative: up = away from camera
+ if(k.w||k.arrowup){dx--;dz--}if(k.s||k.arrowdown){dx++;dz++}if(k.a||k.arrowleft){dx--;dz++}if(k.d||k.arrowright){dx++;dz--}
+ if(dx||dz)goal=null}
+ if(goal){dx=goal.x-hero.position.x;dz=goal.z-hero.position.z;if(Math.hypot(dx,dz)<.12){const a=goal.act;goal=null;dx=dz=0;if(a)openM(a)}}
+ let mv=false;if(dx||dz){const l=Math.hypot(dx,dz),sx=dx/l*3*dt,sz=dz/l*3*dt,p=hero.position;
+  if(!blocked(p.x+sx,p.z+sz)){p.x+=sx;p.z+=sz;mv=true}else if(!blocked(p.x+sx,p.z)){p.x+=sx;mv=true}else if(!blocked(p.x,p.z+sz)){p.z+=sz;mv=true}else goal=null;
+  if(mv){let a=Math.atan2(dx,dz),d=a-hero.rotation.y;d=Math.atan2(Math.sin(d),Math.cos(d));hero.rotation.y+=d*Math.min(1,dt*14)}}
+ hero.position.y=mv?Math.abs(Math.sin(t/110))*.07:0;
+ marks.forEach((m,i)=>{m.position.y=m.userData.y+Math.sin(t/400+i)*.08;m.rotation.y=t/500});
+ R.render(S,C)}
+requestAnimationFrame(tick);
+// ---------- panels ----------
+const M=document.getElementById('m'),MC=document.getElementById('mc');
+const mOn=()=>M.classList.contains('on');
+function closeM(){M.classList.remove('on')}
+function openM(a){({tt:vTT,pc:vPC,tasks:vTasks})[a]();M.classList.add('on')}
+function vTT(){MC.innerHTML=`<h2>ตารางเรียน</h2><table><tr><th></th>${T.map(t=>`<th>${t}:00</th>`).join('')}</tr>${D.map((d,i)=>`<tr><th>${d}</th>${T.map((t,j)=>{const v=st.tt[i+'-'+j];return `<td class="${v?'f':''}" style="${v?'background:'+col(v):''}" onclick="${v?`delC('${i}-${j}')`:''}">${v?esc(v):''}</td>`}).join('')}</tr>`).join('')}</table>
+<div class="s">แตะวิชาในตารางเพื่อลบ</div>
+<div class="row"><select id="d">${D.map((d,i)=>`<option value="${i}">${d}</option>`).join('')}</select><select id="t">${T.map((t,j)=>`<option value="${j}">${t}:00</option>`).join('')}</select><input id="c" placeholder="รหัสวิชา" maxlength="8"><button class="b" onclick="addC()">เพิ่มวิชา</button></div>`}
+function addC(){const c=document.getElementById('c').value.trim();if(!c)return;st.tt[d.value+'-'+t.value]=c.toUpperCase();save();vTT()}
+function delC(k){delete st.tt[k];save();vTT()}
+function vPC(){MC.innerHTML=`<h2>ค้นหาวิชา</h2><div class="row"><input id="q" placeholder="พิมพ์ชื่อหรือรหัสวิชา" oninput="srch()"></div><ul id="res"></ul><div class="s">กดเพิ่มแล้ววิชาจะลงช่องว่างแรกในตาราง (ดูได้ที่โปสเตอร์)</div>`;srch()}
+function srch(){const q=document.getElementById('q').value.toLowerCase();document.getElementById('res').innerHTML=CAT.filter(c=>(c[0]+c[1]).toLowerCase().includes(q)).map(c=>`<li><b style="color:${col(c[0])}">${c[0]}</b><span style="flex:1">${c[1]}</span><button class="b" onclick="quick('${c[0]}')">เพิ่ม</button></li>`).join('')||'<li>ไม่พบวิชา ลองคำอื่น</li>'}
+function quick(c){for(let i=0;i<5;i++)for(let j=0;j<4;j++)if(!st.tt[i+'-'+j]){st.tt[i+'-'+j]=c;save();document.getElementById('res').insertAdjacentHTML('beforebegin',`<div class="s">เพิ่ม ${c} ที่ ${D[i]} ${T[j]}:00 แล้ว</div>`);return}}
+function vTasks(){MC.innerHTML=`<h2>งานและ deadline</h2><div class="row"><input id="n" placeholder="งานใหม่"><button class="b" onclick="addT()">เพิ่มงาน</button></div><ul>${st.tasks.length?st.tasks.map((k,i)=>`<li class="${k.d?'done':''}"><input type="checkbox" style="flex:0" ${k.d?'checked':''} onchange="tg(${i})"><span>${esc(k.t)}</span></li>`).join(''):'<li>ยังไม่มีงาน เพิ่มงานแรกได้เลย</li>'}</ul>`}
+function addT(){const v=n.value.trim();if(!v)return;st.tasks.push({t:v,d:0});save();vTasks()}
+function tg(i){st.tasks[i].d^=1;save();vTasks()}
+</script>
+</body>
+</html>
